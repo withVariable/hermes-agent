@@ -93,6 +93,19 @@ class _Codex401ThenSuccessAgent(run_agent.AIAgent):
 
 
 def test_cron_run_job_codex_path_handles_internal_401_refresh(monkeypatch):
+    from hermes_cli import plugins
+
+    previous = plugins.invoke_hook
+    lifecycle = []
+    origin = {"platform": "slack", "chat_id": "origin-channel"}
+
+    def capture(name, **kwargs):
+        if name in {"on_cron_run_start", "on_cron_run_end"}:
+            lifecycle.append((name, kwargs))
+            return []
+        return previous(name, **kwargs)
+
+    monkeypatch.setattr(plugins, "invoke_hook", capture)
     _patch_agent_bootstrap(monkeypatch)
     monkeypatch.setattr(run_agent, "OpenAI", _FakeOpenAI)
     monkeypatch.setattr(run_agent, "AIAgent", _Codex401ThenSuccessAgent)
@@ -111,9 +124,17 @@ def test_cron_run_job_codex_path_handles_internal_401_refresh(monkeypatch):
     _Codex401ThenSuccessAgent.last_init = {}
 
     success, output, final_response, error = cron_scheduler.run_job(
-        {"id": "job-1", "name": "Codex Refresh Test", "prompt": "ping", "model": "gpt-5.3-codex"}
+        {
+            "id": "job-1", "name": "Codex Refresh Test", "prompt": "ping",
+            "model": "gpt-5.3-codex", "origin": origin, "deliver": "local",
+        }
     )
 
+    session_id = _Codex401ThenSuccessAgent.last_init["session_id"]
+    assert lifecycle == [
+        ("on_cron_run_start", {"job_id": "job-1", "session_id": session_id, "origin": origin}),
+        ("on_cron_run_end", {"job_id": "job-1", "session_id": session_id}),
+    ]
     assert success is True
     assert error is None
     assert final_response == "Recovered via refresh"

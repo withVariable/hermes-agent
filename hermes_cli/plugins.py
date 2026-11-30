@@ -217,6 +217,10 @@ VALID_HOOKS: Set[str] = {
     "on_session_start",
     "on_session_end",
     "on_session_finalize",
+    # Cron worker lifecycle, distinct from any chat delivery. Start receives
+    # job_id, session_id, and stored origin; end receives job_id and session_id.
+    "on_cron_run_start",
+    "on_cron_run_end",
     "on_session_reset",
     # Successful skill lifecycle facts. The local skill name is available to
     # plugins, while built-in shared metrics emit only bounded classifications.

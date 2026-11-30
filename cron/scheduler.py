@@ -6157,7 +6157,20 @@ def run_job(
         # Tag this fire and time the run_conversation call for the usage_audit.jsonl entry.
         _audit_fire_id = uuid.uuid4().hex
         _audit_t_start = time.monotonic()
-        _cron_future = _cron_pool.submit(_cron_context.run, agent.run_conversation, prompt)
+
+        def run_scheduled_conversation():
+            from hermes_cli.plugins import invoke_hook
+
+            origin = _resolve_origin(job)
+            lifecycle = {"job_id": job_id, "session_id": _cron_session_id}
+            try:
+                # Use stored provenance, not the prompt or the delivery target.
+                invoke_hook("on_cron_run_start", **lifecycle, origin=dict(origin) if origin else None)
+                return agent.run_conversation(prompt)
+            finally:
+                invoke_hook("on_cron_run_end", **lifecycle)
+
+        _cron_future = _cron_pool.submit(_cron_context.run, run_scheduled_conversation)
         _inactivity_timeout = False
         try:
             if _cron_inactivity_limit is None:
