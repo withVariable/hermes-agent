@@ -1277,13 +1277,19 @@ def abort_turn_on_interrupt(
         if not messages or messages[-1].get("role") != "assistant" or messages[-1].get("content") != partial:
             append_message(messages, {"role": "assistant", "content": partial})
     agent._persist_session(messages, conversation_history)
-    # The turn was stopped, not rebuilt: a pending steer was aimed at this turn's next
-    # tool iteration, which will no longer happen — drop it (hard-cancel semantics).
-    agent.clear_interrupt(hard_cancel=True)
-    return {
+    # A real Stop cancels buffered steering. If the runtime interrupted the turn,
+    # hand accepted messages back for the usual follow-up dispatch.
+    result = {
         "final_response": partial, "messages": messages, "api_calls": api_call_count,
         "completed": False, "interrupted": True, "interruption_reason": reason,
     }
+    if reason == "user_stop":
+        agent.clear_interrupt(hard_cancel=True)
+    else:
+        if steer := agent._drain_pending_steer():
+            result["pending_steer"] = steer
+        agent.clear_interrupt()
+    return result
 
 
 def interruptible_backoff_sleep(

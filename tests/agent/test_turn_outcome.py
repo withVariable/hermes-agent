@@ -10,11 +10,15 @@ from agent.turn_recovery import interruptible_backoff_sleep
 from hermes_state import SessionDB
 
 
-@pytest.mark.parametrize("partial", ["", "The first part of the reply."])
-def test_stop_during_retry_backoff_keeps_partial_and_tool_alternation(partial):
+@pytest.mark.parametrize(("partial", "cause", "reason", "pending"), [
+    ("", "explicit stop requested", "user_stop", None),
+    ("The first part of the reply.", "watchdog", "system_interrupt", "Use fractions\nAdd an example"),
+])
+def test_interrupt_during_backoff_keeps_partial_and_tool_alternation(partial, cause, reason, pending):
     agent = SimpleNamespace(
         _interrupt_requested=True,
-        _tool_interrupt_reason="explicit stop requested",
+        _tool_interrupt_reason=cause,
+        _drain_pending_steer=Mock(return_value=pending),
         _current_streamed_assistant_text=partial,
         _strip_think_blocks=lambda text: text,
         _persist_session=Mock(),
@@ -33,7 +37,8 @@ def test_stop_during_retry_backoff_keeps_partial_and_tool_alternation(partial):
         activity_label="retry",
     )
     assert result["interrupted"] is True
-    assert result["interruption_reason"] == "user_stop"
+    assert result["interruption_reason"] == reason
+    assert result.get("pending_steer") == pending
     assert result["final_response"] == partial
     assert "Interrupted during API retry" not in json.dumps(messages)
     assert messages[-1]["role"] == "assistant"
@@ -42,7 +47,11 @@ def test_stop_during_retry_backoff_keeps_partial_and_tool_alternation(partial):
         assert messages[-1]["display_kind"] == "hidden"
         assert messages[-1]["api_content"] == "[response interrupted]"
     agent._persist_session.assert_called_once_with(messages, [])
-    agent.clear_interrupt.assert_called_once_with(hard_cancel=True)
+    if pending:
+        agent.clear_interrupt.assert_called_once_with()
+    else:
+        agent.clear_interrupt.assert_called_once_with(hard_cancel=True)
+        agent._drain_pending_steer.assert_not_called()
 
 
 def test_terminal_outcome_is_durable_and_does_not_replace_existing_metadata(tmp_path, monkeypatch):
