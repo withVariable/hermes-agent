@@ -532,6 +532,7 @@ export interface SessionLiveInfo {
   personality?: string
   running?: boolean
   turn_started_at?: number | null
+  turn_id?: string | null
   title?: string
   stored_session_id?: string
   desktop_contract?: number | string | null
@@ -2870,6 +2871,7 @@ export interface InflightTurn {
   assistant?: string
   streaming?: boolean
   user?: string
+  turn_id?: string | null
   display_kind?: string | null
   display_metadata?: Record<string, unknown> | null
   corrections?: string[] | null
@@ -3046,6 +3048,7 @@ export interface SessionCwdSetResult {
   personality?: string
   running?: boolean
   turn_started_at?: number | null
+  turn_id?: string | null
   title?: string
   stored_session_id?: string
   desktop_contract?: number | string | null
@@ -4340,6 +4343,9 @@ export interface ErrorPayload {
 export interface NoticePayload {
   message: string
 }
+export interface MessageStartPayload {
+  turn_id?: string | null
+}
 /** ``prompt_turn._invoke_agent._stream`` (message.delta: ``text`` + optional ``rendered``), ``agent_callbacks._agent_cbs`` (reasoning.delta / thinking.delta), ``tool_progress._progress_reasoning`` (reasoning.available). ``verbose`` rides only when the session's verbose reasoning mode is on. */
 export interface StreamDeltaPayload {
   text: string
@@ -4367,6 +4373,7 @@ export interface MessageCompletePayload {
   error_surface?: ErrorSurface | null
   partial?: boolean | null
   persisted_turn?: PersistedTurn | null
+  terminal?: TerminalTurnPayload | null
 }
 /** ``prompt_turn._result_status``. */
 export type TurnStatus = 'complete' | 'error' | 'interrupted'
@@ -4396,6 +4403,11 @@ export interface PersistedTurn {
   complete: boolean
   user_row_id?: number | null
   final_assistant_row_id?: number | null
+}
+export interface TerminalTurnPayload {
+  id: string
+  status: TurnStatus
+  reason: string
 }
 /** ``server._status_update`` and the direct emitters (goal / loop / heartbeat / process). */
 export interface StatusUpdatePayload {
@@ -5476,8 +5488,8 @@ export interface BackendGatewayEventMap {
   'message.interim': MessageInterimPayload
   /** The agent reacted to a message; paint it live. */
   'message.reaction': MessageReactionPayload
-  /** A turn began streaming; no payload. */
-  'message.start': Record<string, never>
+  /** A turn began streaming. */
+  'message.start': MessageStartPayload
   /** The MoA aggregator started. */
   'moa.aggregating': MoaAggregatingPayload
   /** MoA phase transition (currently only ``aggregator``). */

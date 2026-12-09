@@ -104,7 +104,11 @@ event("notice", NoticePayload, doc="Informational one-liner for the session (cap
 # ── turn stream ───────────────────────────────────────────────────────────────────────────────
 
 
-event("message.start", None, doc="A turn began streaming; no payload.")
+class MessageStartPayload(Payload):
+    turn_id: str | None = None
+
+
+event("message.start", MessageStartPayload, doc="A turn began streaming.")
 
 
 class StreamDeltaPayload(Payload):
@@ -180,6 +184,12 @@ class PersistedTurn(Payload):
     final_assistant_row_id: int | None = None
 
 
+class TerminalTurnPayload(Payload):
+    id: str
+    status: TurnStatus
+    reason: str
+
+
 class MessageCompletePayload(Payload):
     """``prompt_turn._complete_turn_payload`` / ``session_auto_continue._emit_terminal_turn_error`` /
     ``agent_callbacks._mirror_subagent_to_child`` (child watch mirror: ``text`` only) /
@@ -199,6 +209,7 @@ class MessageCompletePayload(Payload):
     error_surface: ErrorSurface | None = None
     partial: bool | None = None
     persisted_turn: PersistedTurn | None = None
+    terminal: TerminalTurnPayload | None = None
 
 
 event("message.complete", MessageCompletePayload, doc="The turn ended: final text, usage and outcome.")

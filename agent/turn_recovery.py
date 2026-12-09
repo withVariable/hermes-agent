@@ -1265,17 +1265,24 @@ def abort_turn_on_interrupt(
     agent: Any, messages: List[Dict[str, Any]], conversation_history: Any, api_call_count: int, *,
     abort_message: str, interrupt_text: str,
 ) -> Dict[str, Any]:
-    """Announce ``abort_message``, close any open tool sequence with ``interrupt_text``,
-    persist, clear the interrupt and return the ``interrupted`` result dict."""
-    _vlines(agent, f"⚡ {abort_message}")
-    close_interrupted_tool_sequence(messages, interrupt_text)
+    """Log the retry diagnostic and persist the actual interrupted reply, if any."""
+    from agent.message_metadata import append_message
+    from agent.turn_outcome import interruption_reason
+
+    reason = interruption_reason(agent)
+    _vlines(agent, f"⚡ {abort_message} {interrupt_text}")
+    partial = getattr(agent, "_current_streamed_assistant_text", "") or ""
+    partial = agent._strip_think_blocks(partial).strip() if isinstance(partial, str) and partial else ""
+    if not close_interrupted_tool_sequence(messages, partial, interrupted=True) and partial:
+        if not messages or messages[-1].get("role") != "assistant" or messages[-1].get("content") != partial:
+            append_message(messages, {"role": "assistant", "content": partial})
     agent._persist_session(messages, conversation_history)
     # The turn was stopped, not rebuilt: a pending steer was aimed at this turn's next
     # tool iteration, which will no longer happen — drop it (hard-cancel semantics).
     agent.clear_interrupt(hard_cancel=True)
     return {
-        "final_response": interrupt_text, "messages": messages, "api_calls": api_call_count,
-        "completed": False, "interrupted": True,
+        "final_response": partial, "messages": messages, "api_calls": api_call_count,
+        "completed": False, "interrupted": True, "interruption_reason": reason,
     }
 
 

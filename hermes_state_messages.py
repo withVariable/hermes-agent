@@ -404,6 +404,22 @@ class SessionMessagesMixin:
             return True
         return self._execute_write(_do)
 
+    def set_message_turn_outcome(self, session_id: str, row_id: int, outcome: dict) -> Optional[dict]:
+        """Settle a durable turn once on its last visible transcript row."""
+        sql, params = self._reaction_row_query(session_id, row_id)
+        def _do(conn):
+            row = conn.execute(sql, params).fetchone()
+            if row is None:
+                return None
+            meta = self._decode_display_metadata(row[0]) or {}
+            previous = meta.get("turn_outcome")
+            if isinstance(previous, dict):
+                return previous if previous.get("id") == outcome["id"] else None
+            meta["turn_outcome"] = outcome
+            conn.execute(_SET_DISPLAY_META_SQL, (self._encode_display_metadata(meta), row_id))
+            return outcome
+        return self._execute_write(_do)
+
     def _reaction_list(self, meta: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Well-formed (dict) reactions stored under ``REACTIONS_METADATA_KEY``."""
         reactions = (meta or {}).get(self.REACTIONS_METADATA_KEY)

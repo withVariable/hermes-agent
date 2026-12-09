@@ -1,0 +1,83 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from agent.context_compressor import _DB_PERSISTED_MARKER
+from agent.turn_outcome import settle_terminal_turn
+from agent.turn_recovery import interruptible_backoff_sleep
+from hermes_state import SessionDB
+
+
+@pytest.mark.parametrize("partial", ["", "The first part of the reply."])
+def test_stop_during_retry_backoff_keeps_partial_and_tool_alternation(partial):
+    agent = SimpleNamespace(
+        _interrupt_requested=True,
+        _tool_interrupt_reason="explicit stop requested",
+        _current_streamed_assistant_text=partial,
+        _strip_think_blocks=lambda text: text,
+        _persist_session=Mock(),
+        clear_interrupt=Mock(),
+        _vprint=Mock(),
+        log_prefix="",
+    )
+    messages = [
+        {"role": "user", "content": "Please help"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call-1"}]},
+        {"role": "tool", "content": "Tool result", "tool_call_id": "call-1"},
+    ]
+    result = interruptible_backoff_sleep(
+        agent, 30, None, messages=messages, conversation_history=[], api_call_count=1,
+        abort_message="Cancelled during retry.", interrupt_text="Interrupted during API retry.",
+        activity_label="retry",
+    )
+    assert result["interrupted"] is True
+    assert result["interruption_reason"] == "user_stop"
+    assert result["final_response"] == partial
+    assert "Interrupted during API retry" not in json.dumps(messages)
+    assert messages[-1]["role"] == "assistant"
+    assert messages[-1]["content"] == partial
+    if not partial:
+        assert messages[-1]["display_kind"] == "hidden"
+        assert messages[-1]["api_content"] == "[response interrupted]"
+    agent._persist_session.assert_called_once_with(messages, [])
+    agent.clear_interrupt.assert_called_once_with(hard_cancel=True)
+
+
+def test_terminal_outcome_is_durable_and_does_not_replace_existing_metadata(tmp_path, monkeypatch):
+    db = SessionDB(tmp_path / "state.db")
+    db.create_session("chat", source="web")
+    user_id = db.append_message("chat", "user", "Please help")
+    steer_id = db.append_message("chat", "user", "Make it shorter")
+    reply_id = db.append_message("chat", "assistant", "Partial reply", display_metadata={"other": "value"})
+    hidden_id = db.append_message("chat", "assistant", "", display_kind="hidden")
+    rows = [
+        {"role": role, "_row_id": row_id, _DB_PERSISTED_MARKER: True, **extra}
+        for role, row_id, extra in [
+            ("user", user_id, {}),
+            ("user", steer_id, {}),
+            ("assistant", reply_id, {}),
+            ("assistant", hidden_id, {"display_kind": "hidden"}),
+        ]
+    ]
+    agent = SimpleNamespace(session_id="chat", _session_db=db)
+    report = Mock()
+    monkeypatch.setattr("agent.turn_outcome.report_terminal_turn", report)
+    result = {
+        "messages": rows, "current_turn_user_idx": 0,
+        "interrupted": True, "interruption_reason": "user_stop",
+    }
+    settle_terminal_turn(agent, result, "turn-one")
+    outcome = {"id": "turn-one", "status": "interrupted", "reason": "user_stop"}
+    assert result["terminal"] == outcome
+    assert result["terminal_row_id"] == reply_id
+    assert db.get_messages("chat")[2]["display_metadata"] == {"other": "value", "turn_outcome": outcome}
+    assert db.set_message_turn_outcome("chat", reply_id, {
+        "id": "turn-one", "status": "complete", "reason": "completed",
+    }) == outcome
+    assert db.set_message_turn_outcome("chat", reply_id, {
+        "id": "an-unrelated-turn", "status": "complete", "reason": "completed",
+    }) is None
+    report.assert_called_once_with(agent, outcome, None)
+    db.close()

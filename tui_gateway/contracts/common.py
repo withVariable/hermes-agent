@@ -83,6 +83,7 @@ class SessionLiveInfo(OpenModel):
     personality: str = ""
     running: bool = False
     turn_started_at: float | None = None
+    turn_id: str | None = None
     title: str = ""
     stored_session_id: str = ""
     desktop_contract: int | str | None = None

@@ -282,7 +282,7 @@ def _repair_tool_call_arguments(raw_args: str, tool_name: str = "?") -> str:
     return "{}"
 
 
-def close_interrupted_tool_sequence(messages: list, final_response: Any = None) -> bool:
+def close_interrupted_tool_sequence(messages: list, final_response: Any = None, *, interrupted: bool = False) -> bool:
     """Append a synthetic assistant turn when an interrupted tail is a tool result: a transcript
     ending on a raw ``tool`` message makes the next user message land as ``tool → user``, an
     alternation violation strict providers (Gemini, Claude) answer by hallucinating a
@@ -293,7 +293,11 @@ def close_interrupted_tool_sequence(messages: list, final_response: Any = None) 
     text = final_response if isinstance(final_response, str) else ""
     from agent.message_metadata import append_message
 
-    append_message(messages, {"role": "assistant", "content": text.strip() or "Operation interrupted."})
+    if interrupted and not text.strip():
+        from agent.turn_outcome import interrupted_boundary
+        append_message(messages, interrupted_boundary())
+    else:
+        append_message(messages, {"role": "assistant", "content": text.strip() or "Operation interrupted."})
     return True
 
 
