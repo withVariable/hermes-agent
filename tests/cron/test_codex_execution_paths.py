@@ -80,6 +80,7 @@ class _Codex401ThenSuccessAgent(run_agent.AIAgent):
         return True
 
     def run_conversation(self, user_message: str, conversation_history=None, task_id=None):
+        type(self).last_task_id = task_id
         calls = {"api": 0}
 
         def _fake_api_call(api_kwargs):
@@ -131,10 +132,14 @@ def test_cron_run_job_codex_path_handles_internal_401_refresh(monkeypatch):
     )
 
     session_id = _Codex401ThenSuccessAgent.last_init["session_id"]
-    assert lifecycle == [
-        ("on_cron_run_start", {"job_id": "job-1", "session_id": session_id, "origin": origin}),
-        ("on_cron_run_end", {"job_id": "job-1", "session_id": session_id}),
-    ]
+    started = lifecycle[0][1]
+    assert started["task_id"] == _Codex401ThenSuccessAgent.last_task_id
+    assert started["task_id"]
+    assert started["revoked"].is_set()
+    assert started["job_id"] == "job-1"
+    assert started["session_id"] == session_id
+    assert started["origin"] == origin
+    assert lifecycle[1] == ("on_cron_run_end", {"job_id": "job-1", "session_id": session_id})
     assert success is True
     assert error is None
     assert final_response == "Recovered via refresh"

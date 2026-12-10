@@ -6158,16 +6158,28 @@ def run_job(
         _audit_fire_id = uuid.uuid4().hex
         _audit_t_start = time.monotonic()
 
+        # A scheduler-owned lease revokes even copied worker contexts when the
+        # watchdog returns before an interrupted worker has actually stopped.
+        from threading import Event
+        _cron_authority_revoked = Event()
+        _cron_authority_task_id = uuid.uuid4().hex
+
         def run_scheduled_conversation():
             from hermes_cli.plugins import invoke_hook
 
             origin = _resolve_origin(job)
             lifecycle = {"job_id": job_id, "session_id": _cron_session_id}
             try:
-                # Use stored provenance, not the prompt or the delivery target.
-                invoke_hook("on_cron_run_start", **lifecycle, origin=dict(origin) if origin else None)
-                return agent.run_conversation(prompt)
+                # Provenance is routing metadata, not a grant. Plugins must
+                # match an operator-owned job/creator allowlist before use.
+                invoke_hook(
+                    "on_cron_run_start", **lifecycle,
+                    origin=dict(origin) if origin else None,
+                    task_id=_cron_authority_task_id, revoked=_cron_authority_revoked,
+                )
+                return agent.run_conversation(prompt, task_id=_cron_authority_task_id)
             finally:
+                _cron_authority_revoked.set()
                 invoke_hook("on_cron_run_end", **lifecycle)
 
         _cron_future = _cron_pool.submit(_cron_context.run, run_scheduled_conversation)
@@ -6217,6 +6229,7 @@ def run_job(
             _cron_pool.shutdown(wait=False, cancel_futures=True)
             raise
         finally:
+            _cron_authority_revoked.set()
             _cron_pool.shutdown(wait=False, cancel_futures=True)
 
         if _inactivity_timeout:
