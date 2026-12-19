@@ -1203,9 +1203,9 @@ SESSION_SEARCH_SCHEMA = {
             "session_id": {
                 "type": "string",
                 "description": (
-                    "Scroll shape. Session to read inside. Use the session_id returned "
-                    "from a prior discovery call. Must be paired with "
-                    "around_message_id."
+                    "Session to scroll or read. Use the session_id returned "
+                    "from a prior discovery call. With around_message_id: scroll. "
+                    "Alone: read it whole."
                 ),
             },
             "around_message_id": {
